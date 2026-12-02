@@ -2,20 +2,21 @@
 
 import { useEffect, useState } from "react";
 import { useTonAddress, useTonConnectUI } from "@tonconnect/ui-react";
-import { User, Pickaxe, Clock, Zap, Home, Users, Wallet as WalletIcon, Settings } from "lucide-react";
+import { User, Pickaxe, Clock, Zap, Home, Users, Wallet as WalletIcon, Settings, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 
 export default function Home() {
-  const [user, setUser] = useState<any>(null);
+  const [tgUser, setTgUser] = useState<any>(null);
   const [dbUser, setDbUser] = useState<any>(null);
-  const [timeLeft, setTimeLeft] = useState("07:59:12");
+  const [timeLeft, setTimeLeft] = useState("00:00:00");
   const [isMining, setIsMining] = useState(false);
-  
+  const [isLoading, setIsLoading] = useState(true);
+
   const userFriendlyAddress = useTonAddress();
   const [tonConnectUI] = useTonConnectUI();
 
-  // ۱. گرفتن اطلاعات کاربر از تلگرام و دیتابیس
+  // ۱. گرفتن اطلاعات کاربر و اتصال به دیتابیس
   useEffect(() => {
     if (window.Telegram?.WebApp) {
       const tg = window.Telegram.WebApp;
@@ -23,75 +24,120 @@ export default function Home() {
       tg.expand();
       
       if (tg.initDataUnsafe?.user) {
-        const tgUser = tg.initDataUnsafe.user;
-        setUser(tgUser);
+        const user = tg.initDataUnsafe.user;
+        setTgUser(user);
+        const startParam = tg.initDataUnsafe.start_param;
 
         const checkUser = async () => {
-          const { data } = await supabase.from('users').select('*').eq('id', tgUser.id).single();
+          const { data } = await supabase.from('users').select('*').eq('id', user.id).single();
+
           if (data) {
             setDbUser(data);
-            // محاسبه زمان باقی‌مانده اگر در حال ماینینگ بود
+            // محاسبه زمان باقی‌مانده ماینینگ
             if (data.mining_started_at) {
-               setIsMining(true);
+              const startTime = new Date(data.mining_started_at).getTime();
+              const now = new Date().getTime();
+              const elapsed = Math.floor((now - startTime) / 1000);
+              if (elapsed < 28800) { // 8 ساعت = 28800 ثانیه
+                setIsMining(true);
+                startTimer(28800 - elapsed);
+              }
             }
           } else {
-            const { data: newUser } = await supabase.from('users').insert([{ 
-              id: tgUser.id, 
-              first_name: tgUser.first_name, 
-              username: tgUser.username,
-              balance: 0 
-            }]).select().single();
+            // ساخت کاربر جدید
+            const { data: newUser } = await supabase
+              .from('users')
+              .insert([{ 
+                id: user.id, 
+                first_name: user.first_name, 
+                username: user.username, 
+                balance: 0,
+                is_verified: false,
+                referrer_id: startParam ? parseInt(startParam) : null 
+              }])
+              .select()
+              .single();
             if (newUser) setDbUser(newUser);
           }
+          setIsLoading(false);
         };
         checkUser();
+      } else {
+        setIsLoading(false);
       }
     }
   }, []);
 
-  // ۲. تایمر (فعلاً برای نمایش)
-  useEffect(() => {
-    let timer: NodeJS.Timeout;
-    if (isMining) {
-      let time = 28752; // 7 ساعت و 59 دقیقه و 12 ثانیه
-      timer = setInterval(() => {
-        time -= 1;
+  // ۲. تایمر ماینینگ
+  const startTimer = (seconds: number) => {
+    let time = seconds;
+    const interval = setInterval(() => {
+      time -= 1;
+      if (time <= 0) {
+        clearInterval(interval);
+        setIsMining(false);
+        setTimeLeft("00:00:00");
+      } else {
         const h = Math.floor(time / 3600).toString().padStart(2, "0");
         const m = Math.floor((time % 3600) / 60).toString().padStart(2, "0");
         const s = (time % 60).toString().padStart(2, "0");
         setTimeLeft(`${h}:${m}:${s}`);
-        if (time <= 0) {
-          clearInterval(timer);
-          setIsMining(false);
-        }
-      }, 1000);
-    }
-    return () => clearInterval(timer);
-  }, [isMining]);
+      }
+    }, 1000);
+  };
 
-  // ۳. هندل کردن دکمه ماین
+  // ۳. دکمه شروع ماینینگ
   const handleMine = async () => {
-    if (!userFriendlyAddress) {
-      tonConnectUI.openModal();
-      return;
-    }
-    if (!isMining) {
+    if (!userFriendlyAddress) return tonConnectUI.openModal();
+    if (!isMining && tgUser) {
+      const now = new Date().toISOString();
+      await supabase.from('users').update({ mining_started_at: now }).eq('id', tgUser.id);
       setIsMining(true);
-      setTimeLeft("08:00:00");
-      await supabase.from('users').update({ mining_started_at: new Date().toISOString() }).eq('id', user.id);
+      startTimer(28800);
     }
   };
+
+  // ۴. دکمه Claim (دریافت پاداش)
+  const handleClaim = async () => {
+    if (isMining && tgUser) {
+      const reward = 33; // پاداش Level 1
+      const newBalance = (Number(dbUser.balance) || 0) + reward;
+      
+      await supabase.from('users').update({ 
+        balance: newBalance,
+        mining_started_at: null 
+      }).eq('id', tgUser.id);
+
+      // کمیسیون ۸ درصد برای معرف
+      if (dbUser.referrer_id) {
+        const commission = reward * 0.08;
+        // برای سادگی فعلاً لاگ می‌کنیم، بعداً به دیتابیس اضافه می‌شه
+        console.log(`Commission of ${commission} JURY to ${dbUser.referrer_id}`);
+      }
+
+      setDbUser({ ...dbUser, balance: newBalance });
+      setIsMining(false);
+      setTimeLeft("00:00:00");
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-[#060913] text-white">
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-[#E6B333]"></div>
+      </div>
+    );
+  }
 
   return (
     <main className="flex flex-col items-center justify-between min-h-screen bg-[#060913] text-white pb-20 relative overflow-hidden">
       
-      {/* نور پس‌زمینه بالای صفحه */}
+      {/* نور پس‌زمینه */}
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-64 h-64 bg-[#E6B333]/20 blur-[100px] rounded-full pointer-events-none"></div>
 
-      {/* بخش بالا (لوگو و پروفایل) */}
       <div className="w-full flex flex-col items-center pt-8 z-10">
         
-        {/* لوگو Jury Token */}
+        {/* لوگو */}
         <div className="w-24 h-24 rounded-full border-2 border-[#E6B333] bg-black flex items-center justify-center relative shadow-[0_0_30px_rgba(230,179,51,0.4)] mb-4">
           <span className="text-[#F5D061] font-extrabold text-5xl font-serif">J</span>
           <div className="absolute -top-3 text-[#F5D061] text-2xl drop-shadow-[0_0_10px_#E6B333]">👑</div>
@@ -102,7 +148,7 @@ export default function Home() {
         </h1>
         <p className="text-[11px] text-gray-400 tracking-widest mb-6">Mine • Earn • Grow</p>
 
-        {/* کارت خوش‌آمدگویی و موجودی */}
+        {/* کارت موجودی */}
         <div className="w-[90%] max-w-md bg-[#0F1322] border border-[#E6B333]/20 rounded-2xl p-4 flex items-center justify-between shadow-lg">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-full bg-[#1A1F35] flex items-center justify-center text-[#E6B333]">
@@ -115,9 +161,7 @@ export default function Home() {
               </p>
             </div>
           </div>
-          <div className="w-8 h-8 rounded-full border border-[#E6B333] flex items-center justify-center text-[#E6B333] font-bold text-xs bg-[#E6B333]/10">
-            J
-          </div>
+          <div className="w-8 h-8 rounded-full border border-[#E6B333] flex items-center justify-center text-[#E6B333] font-bold text-xs bg-[#E6B333]/10">J</div>
         </div>
 
         {/* بخش تایمر و دکمه */}
@@ -136,7 +180,7 @@ export default function Home() {
           ) : null}
 
           <button 
-            onClick={handleMine}
+            onClick={isMining ? handleClaim : handleMine}
             className="w-full bg-gradient-to-r from-[#F5D061] to-[#B8860B] text-black font-extrabold text-lg py-4 rounded-2xl flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(230,179,51,0.3)] active:scale-95 transition-transform"
           >
             {isMining ? <><Zap size={20} fill="black"/> Claim</> : <><Pickaxe size={20}/> Mine Now</>}
@@ -144,28 +188,15 @@ export default function Home() {
         </div>
       </div>
 
-      {/* نوار پایین (Bottom Nav) */}
+      {/* نوار پایین */}
       <div className="fixed bottom-0 w-full bg-[#0A0D18] border-t border-[#E6B333]/20 pb-safe z-50">
         <div className="flex justify-around items-center h-16 max-w-md mx-auto">
-          <Link href="/" className="flex flex-col items-center gap-1 text-[#E6B333]">
-            <Home size={22} />
-            <span className="text-[10px] font-bold">Home</span>
-          </Link>
-          <Link href="/friends" className="flex flex-col items-center gap-1 text-gray-500 hover:text-[#E6B333] transition">
-            <Users size={22} />
-            <span className="text-[10px] font-medium">Friends</span>
-          </Link>
-          <Link href="/wallet" className="flex flex-col items-center gap-1 text-gray-500 hover:text-[#E6B333] transition">
-            <WalletIcon size={22} />
-            <span className="text-[10px] font-medium">Wallet</span>
-          </Link>
-          <Link href="/menu" className="flex flex-col items-center gap-1 text-gray-500 hover:text-[#E6B333] transition">
-            <Settings size={22} />
-            <span className="text-[10px] font-medium">More</span>
-          </Link>
+          <Link href="/" className="flex flex-col items-center gap-1 text-[#E6B333]"><Home size={22} /><span className="text-[10px] font-bold">Home</span></Link>
+          <Link href="/friends" className="flex flex-col items-center gap-1 text-gray-500 hover:text-[#E6B333] transition"><Users size={22} /><span className="text-[10px] font-medium">Friends</span></Link>
+          <Link href="/wallet" className="flex flex-col items-center gap-1 text-gray-500 hover:text-[#E6B333] transition"><WalletIcon size={22} /><span className="text-[10px] font-medium">Wallet</span></Link>
+          <Link href="/menu" className="flex flex-col items-center gap-1 text-gray-500 hover:text-[#E6B333] transition"><Settings size={22} /><span className="text-[10px] font-medium">More</span></Link>
         </div>
       </div>
-
     </main>
   );
 }
