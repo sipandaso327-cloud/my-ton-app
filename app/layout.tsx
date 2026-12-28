@@ -11,7 +11,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
-  themeColor: "#080d18",
+  themeColor: "#ffffff",
 };
 
 export default function RootLayout({
@@ -21,7 +21,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="fa" dir="rtl">
-      <body className="m-0 min-h-screen bg-[#080d18] text-white">
+      <body className="m-0 min-h-screen bg-[#ffffff] text-white">
         <TonProvider>
           {children}
         </TonProvider>

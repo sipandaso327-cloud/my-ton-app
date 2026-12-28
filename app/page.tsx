@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useTonAddress, useTonConnectUI } from "@tonconnect/ui-react";
-import { User, Pickaxe, Clock, Zap, Home, Users, Wallet as WalletIcon, Settings, ShieldCheck } from "lucide-react";
+import { User, Pickaxe, Clock, Zap, Home as HomeIcon, Users, Wallet as WalletIcon, Settings, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 
@@ -65,6 +65,8 @@ export default function Home() {
       } else {
         setIsLoading(false);
       }
+    } else {
+      setIsLoading(false);
     }
   }, []);
 
@@ -191,7 +193,7 @@ export default function Home() {
       {/* نوار پایین */}
       <div className="fixed bottom-0 w-full bg-[#0A0D18] border-t border-[#E6B333]/20 pb-safe z-50">
         <div className="flex justify-around items-center h-16 max-w-md mx-auto">
-          <Link href="/" className="flex flex-col items-center gap-1 text-[#E6B333]"><Home size={22} /><span className="text-[10px] font-bold">Home</span></Link>
+          <Link href="/" className="flex flex-col items-center gap-1 text-[#E6B333]"><HomeIcon size={22} /><span className="text-[10px] font-bold">Home</span></Link>
           <Link href="/friends" className="flex flex-col items-center gap-1 text-gray-500 hover:text-[#E6B333] transition"><Users size={22} /><span className="text-[10px] font-medium">Friends</span></Link>
           <Link href="/wallet" className="flex flex-col items-center gap-1 text-gray-500 hover:text-[#E6B333] transition"><WalletIcon size={22} /><span className="text-[10px] font-medium">Wallet</span></Link>
           <Link href="/menu" className="flex flex-col items-center gap-1 text-gray-500 hover:text-[#E6B333] transition"><Settings size={22} /><span className="text-[10px] font-medium">More</span></Link>
